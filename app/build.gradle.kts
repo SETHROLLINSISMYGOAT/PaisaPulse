@@ -16,10 +16,10 @@ android {
     compileSdk = 37 // Optimized to a stable production SDK target
 
     defaultConfig {
-        applicationId = "com.paisapulse.app"
+        applicationId = "com.siddhant.paisapulse"
         minSdk = 26
-        targetSdk = 35 // Aligned with modern platform standards
-        versionCode = 1
+        targetSdk = 36
+        versionCode = 5
         versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
