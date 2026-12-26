@@ -1,18 +1,25 @@
-# PaisaPulse 💸
+# PaisaPulse Ledger <img width="266" height="255" alt="Screenshot (674)" src="https://github.com/user-attachments/assets/f219d7a8-6d0f-4ec0-829d-13f0caf62f06" />
 
-PaisaPulse is a modern, privacy-focused automated expense tracker for Android. It listens for financial transaction SMS messages and notifications, categorizes spending using an AI-powered Spring Boot backend service, and maintains a clean local ledger with an offline-first fallback.
+
+PaisaPulse Ledger is a modern, privacy-focused automated expense tracker for Android. It listens for financial transaction SMS messages and notifications, categorizes spending using an AI-powered Spring Boot backend service, and maintains a clean local ledger with an offline-first fallback.
 
 ---
 
 ## 🚀 Features
 
 - **Automated Expense Tracking:** Intercepts transaction SMS messages and banking notifications in the background using `WorkManager`.
-- **AI Categorization (Spring Boot Backend):** Uses a Spring Boot microservice integrated with Gemini AI to parse merchant details, amounts, and categories.
+- **AI Categorization (Spring Boot Backend):** Uses a Spring Boot service integrated with Gemini AI to parse merchant details, amounts, and categories.
 - **Offline Heuristic Fallback:** If the network is unavailable or the backend fails, an on-device regex engine parses expenses locally so no transaction is ever lost.
 - **Budgeting & Visual Analytics:** Monthly budget progress bars, category breakdown charts, and spending breakdown mix.
 - **Biometric Security:** Fingerprint / Face unlock protection using Android Biometrics.
 - **CSV Data Export:** Export full transaction history anytime.
 
+App ScreenShots
+
+<img width="388" height="868" alt="Screenshot (675)" src="https://github.com/user-attachments/assets/68f13536-7f99-412c-8199-f6ff9adad54d" />
+<img width="380" height="836" alt="Screenshot (677)" src="https://github.com/user-attachments/assets/0c1cd76f-ff49-489a-b929-f5cc0efaab9f" />
+<img width="384" height="884" alt="Screenshot (678)" src="https://github.com/user-attachments/assets/3b801799-65f4-4342-b7c9-c472b3c322f3" />
+<img width="394" height="865" alt="Screenshot (679)" src="https://github.com/user-attachments/assets/1579c813-dee1-47b5-b8e4-a0fd16ad45ee" />
 ---
 
 ## 🛠️ Tech Stack
@@ -29,7 +36,7 @@ PaisaPulse is a modern, privacy-focused automated expense tracker for Android. I
 ### Backend Service (Spring Boot 3)
 - **Framework:** Java 17 / 21, Spring Boot 3.x (Spring Web)
 - **AI Integration:** Google Gemini AI API
-- **Deployment:** Docker & Render / Railway / AWS
+- **Deployment:** Docker & Render 
 
 ---
 
@@ -128,7 +135,7 @@ ENTRYPOINT ["java", "-jar", "app.jar"]
 
 ### 4. Deploying to Render / Railway / AWS
 1. Push your Spring Boot repository to GitHub.
-2. Create a new Web Service on **Render** or **Railway**.
+2. Create a new Web Service on **Render**.
 3. Select Docker or Java environment.
 4. Add environment variables: `DEVICE_API_TOKEN` and `GEMINI_API_KEY`.
 5. Set start command or container port to `8080`.
