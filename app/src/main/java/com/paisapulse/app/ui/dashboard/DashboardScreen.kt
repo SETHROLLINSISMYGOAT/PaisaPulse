@@ -54,7 +54,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -69,40 +68,57 @@ import com.paisapulse.app.ui.theme.PulseBlue
 import com.paisapulse.app.ui.theme.PulseOrange
 import com.paisapulse.app.ui.theme.PulseTeal
 import java.io.File
-import java.time.Month
+import java.time.YearMonth
 import java.time.format.TextStyle
 import java.util.Locale
 
 @Composable
 fun DashboardScreen(viewModel: DashboardViewModel = hiltViewModel()) {
+
     val transactions by viewModel.filteredTransactions.collectAsStateWithLifecycle()
     val allTransactions by viewModel.transactions.collectAsStateWithLifecycle()
-    val month by viewModel.currentMonth.collectAsStateWithLifecycle()
+    val yearMonth by viewModel.currentMonth.collectAsStateWithLifecycle()
     val loading by viewModel.isLoading.collectAsStateWithLifecycle()
+
     val context = LocalContext.current
-    val smsStatus by remember(context) { SmsStatusStore.messages(context) }
-        .collectAsStateWithLifecycle(initialValue = SmsStatusStore.get(context))
+
+    val smsStatus by remember(context) {
+        SmsStatusStore.messages(context)
+    }.collectAsStateWithLifecycle(
+        initialValue = SmsStatusStore.get(context)
+    )
+
     var destination by remember { mutableStateOf(Destination.Home) }
     var showAddDialog by remember { mutableStateOf(false) }
     var editingTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
     var showBudgetDialog by remember { mutableStateOf(false) }
-    var showCategoryBudgetDialog by remember { mutableStateOf(false) }
-    var budget by remember { mutableStateOf(BudgetPreferences.get(context)) }
+
+    var budget by remember(yearMonth) {
+        mutableStateOf(BudgetPreferences.get(context, yearMonth))
+    }
 
     if (loading) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        Box(
+            Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            CircularProgressIndicator()
+        }
         return
     }
+
     if (destination == Destination.Settings) {
         SettingsScreen(onBack = { destination = Destination.Home })
         return
     }
 
-    val expenses = transactions.filter { it.isExpense }.sumOf { it.amount }
-    val income = transactions.filterNot { it.isExpense }.sumOf { it.amount }
-    val categoryTotals = transactions.filter { it.isExpense }.groupBy { it.category }
+    val expenses = transactions.sumOf { it.amount }
+
+    val categoryTotals = transactions
+        .groupBy { it.category }
         .mapValues { (_, values) -> values.sumOf { it.amount } }
-        .toList().sortedByDescending { it.second }
+        .toList()
+        .sortedByDescending { it.second }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -111,16 +127,21 @@ fun DashboardScreen(viewModel: DashboardViewModel = hiltViewModel()) {
                 onClick = { showAddDialog = true },
                 containerColor = MaterialTheme.colorScheme.primary
             ) {
-                Icon(Icons.Default.Add, "Add transaction", tint = MaterialTheme.colorScheme.onPrimary)
+                Icon(
+                    Icons.Default.Add,
+                    "Add transaction",
+                    tint = MaterialTheme.colorScheme.onPrimary
+                )
             }
         }
     ) { padding ->
+
         when (destination) {
+
             Destination.Home -> HomeContent(
                 modifier = Modifier.padding(padding),
                 context = context,
-                month = month,
-                income = income,
+                yearMonth = yearMonth,
                 expenses = expenses,
                 transactions = transactions,
                 categoryTotals = categoryTotals,
@@ -132,17 +153,18 @@ fun DashboardScreen(viewModel: DashboardViewModel = hiltViewModel()) {
                 onLedger = { destination = Destination.Ledger },
                 onExport = viewModel::exportTransactions,
                 onSetBudget = { showBudgetDialog = true },
-                onSetCategoryBudget = { showCategoryBudgetDialog = true },
                 onEdit = { editingTransaction = it }
             )
+
             Destination.Analytics -> AnalyticsContent(
                 modifier = Modifier.padding(padding),
-                month = month,
+                yearMonth = yearMonth,
                 categoryTotals = categoryTotals,
                 expenses = expenses,
                 transactionCount = transactions.size,
                 onBack = { destination = Destination.Home }
             )
+
             Destination.Ledger -> LedgerContent(
                 modifier = Modifier.padding(padding),
                 transactions = transactions,
@@ -151,6 +173,7 @@ fun DashboardScreen(viewModel: DashboardViewModel = hiltViewModel()) {
                 onEdit = { editingTransaction = it },
                 onDelete = viewModel::deleteTransaction
             )
+
             Destination.Settings -> Unit
         }
     }
@@ -159,11 +182,18 @@ fun DashboardScreen(viewModel: DashboardViewModel = hiltViewModel()) {
         AddTransactionDialog(
             onDismiss = { showAddDialog = false },
             onConfirm = { amount, description, category, isExpense ->
-                viewModel.addTransaction(amount, description, category, isExpense, System.currentTimeMillis())
+                viewModel.addTransaction(
+                    amount,
+                    description,
+                    category,
+                    isExpense,
+                    System.currentTimeMillis()
+                )
                 showAddDialog = false
             }
         )
     }
+
     editingTransaction?.let { existing ->
         AddTransactionDialog(
             existing = existing,
@@ -181,65 +211,112 @@ fun DashboardScreen(viewModel: DashboardViewModel = hiltViewModel()) {
             }
         )
     }
+
     if (showBudgetDialog) {
         BudgetDialog(
             initialBudget = budget,
             onDismiss = { showBudgetDialog = false },
             onSave = { value ->
-                BudgetPreferences.save(context, value)
+                BudgetPreferences.save(context, yearMonth, value)
                 budget = value
                 showBudgetDialog = false
             }
         )
     }
-    if (showCategoryBudgetDialog) {
-        CategoryBudgetDialog(onDismiss = { showCategoryBudgetDialog = false }) { category, value ->
-            BudgetPreferences.saveCategoryLimit(context, category, value)
-            showCategoryBudgetDialog = false
-        }
-    }
 }
 
-private enum class Destination { Home, Analytics, Ledger, Settings }
+private enum class Destination {
+    Home, Analytics, Ledger, Settings
+}
 
 @Composable
 private fun HomeContent(
     modifier: Modifier,
     context: Context,
-    month: Int,
-    income: Double,
+    yearMonth: YearMonth,
     expenses: Double,
     transactions: List<TransactionEntity>,
     categoryTotals: List<Pair<String, Double>>,
     budget: Double?,
     smsStatus: String?,
-    onMonthChange: (Int) -> Unit,
+    onMonthChange: (YearMonth) -> Unit,
     onSettings: () -> Unit,
     onAnalytics: () -> Unit,
     onLedger: () -> Unit,
     onExport: ((String) -> Unit) -> Unit,
     onSetBudget: () -> Unit,
-    onSetCategoryBudget: () -> Unit,
     onEdit: (TransactionEntity) -> Unit
 ) {
     LazyColumn(
-        modifier.fillMaxSize().padding(horizontal = 20.dp),
+        modifier
+            .fillMaxSize()
+            .padding(horizontal = 20.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        item { Header(context, month, onMonthChange, onExport, onSettings) }
-        smsStatus?.let { item { ProcessingStatus(it) } }
-        item { BalanceCard(income, expenses, budget) }
-        item { BudgetSummary(expenses, budget, onSetBudget, onSetCategoryBudget) }
-        item { SectionTitle("Quick overview", action = "Analytics", onAction = onAnalytics) }
-        item { QuickOverview(categoryTotals, expenses, transactions.size, onAnalytics) }
-        item { SectionTitle("Recent activity", action = "View all", onAction = onLedger) }
+        item {
+            Header(
+                context,
+                yearMonth,
+                onMonthChange,
+                onExport,
+                onSettings
+            )
+        }
+
+        smsStatus?.let {
+            item { ProcessingStatus(it) }
+        }
+
+        item { BalanceCard(expenses, budget) }
+
+        item {
+            BudgetSummary(
+                expenses,
+                budget,
+                onSetBudget
+            )
+        }
+
+        item {
+            SectionTitle(
+                "Quick overview",
+                action = "Analytics",
+                onAction = onAnalytics
+            )
+        }
+
+        item {
+            QuickOverview(
+                categoryTotals,
+                expenses,
+                transactions.size,
+                onAnalytics
+            )
+        }
+
+        item {
+            SectionTitle(
+                "Recent activity",
+                action = "View all",
+                onAction = onLedger
+            )
+        }
+
         if (transactions.isEmpty()) {
-            item { EmptyState("No transactions yet. Tap + to add one or enable SMS tracking.") }
+            item {
+                EmptyState(
+                    "No expenses yet. Tap + to add one or enable SMS tracking."
+                )
+            }
         } else {
             items(transactions.take(3), key = { it.id }) { transaction ->
-                CompactTransactionRow(transaction, onEdit = { onEdit(transaction) })
+                CompactTransactionRow(
+                    transaction,
+                    onEdit = { onEdit(transaction) }
+                )
             }
         }
+
         item { Box(Modifier.height(88.dp)) }
     }
 }
@@ -247,70 +324,126 @@ private fun HomeContent(
 @Composable
 private fun Header(
     context: Context,
-    month: Int,
-    onMonthChange: (Int) -> Unit,
+    yearMonth: YearMonth,
+    onMonthChange: (YearMonth) -> Unit,
     onExport: ((String) -> Unit) -> Unit,
     onSettings: () -> Unit
 ) {
-    Column(Modifier.padding(top = 18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Column(
+        Modifier.padding(top = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Column(Modifier.weight(1f)) {
-                Text("PaisaPulse", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
-                Text("Your money, in one calm place", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    "PaisaPulse",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.ExtraBold
+                )
+
+                Text(
+                    "Your money, in one calm place",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
-            IconButton(onClick = { onExport { csv -> shareCsv(context, csv) } }) {
+
+            IconButton(
+                onClick = {
+                    onExport { csv -> shareCsv(context, csv) }
+                }
+            ) {
                 Icon(Icons.Default.Share, "Export ledger")
             }
+
             IconButton(onClick = onSettings) {
                 Icon(Icons.Default.Settings, "Settings")
             }
         }
-        MonthSelector(month, onMonthChange)
+
+        MonthSelector(yearMonth, onMonthChange)
     }
 }
 
 @Composable
-private fun BalanceCard(income: Double, expenses: Double, budget: Double?) {
-    val net = income - expenses
+private fun BalanceCard(
+    expenses: Double,
+    budget: Double?
+) {
     val budgetRemaining = budget?.minus(expenses)
+
     Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondary),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.secondary
+        ),
         shape = RoundedCornerShape(26.dp)
     ) {
         Column(Modifier.padding(22.dp)) {
+
             Text(
-                if (budgetRemaining != null) "Budget remaining this month" else "Available this month",
+                if (budgetRemaining != null) {
+                    "Budget remaining this month"
+                } else {
+                    "Total spent this month"
+                },
                 color = MaterialTheme.colorScheme.onSecondary.copy(alpha = .78f)
             )
+
             Text(
-                money(budgetRemaining ?: net),
+                money(budgetRemaining ?: expenses),
                 style = MaterialTheme.typography.displaySmall,
                 color = MaterialTheme.colorScheme.onSecondary,
                 fontWeight = FontWeight.ExtraBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+
             Row(
-                Modifier.fillMaxWidth().padding(top = 18.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 18.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                BalanceMetric("INCOME", money(income), Color(0xFFB3F5E8), Modifier.weight(1f))
-                BalanceMetric("SPENT", money(expenses), Color(0xFFFFC78F), Modifier.weight(1f))
+                BalanceMetric(
+                    "TOTAL SPENT",
+                    money(expenses),
+                    Color(0xFFFFC78F),
+                    Modifier.weight(1f)
+                )
             }
         }
     }
 }
 
 @Composable
-private fun BalanceMetric(label: String, amount: String, color: Color, modifier: Modifier) {
+private fun BalanceMetric(
+    label: String,
+    amount: String,
+    color: Color,
+    modifier: Modifier
+) {
     Column(
         modifier
             .clip(RoundedCornerShape(14.dp))
             .background(Color.White.copy(alpha = .11f))
             .padding(12.dp)
     ) {
-        Text(label, style = MaterialTheme.typography.labelSmall, color = color, fontWeight = FontWeight.Bold)
-        Text(amount, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = color,
+            fontWeight = FontWeight.Bold
+        )
+
+        Text(
+            amount,
+            color = Color.White,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -322,35 +455,68 @@ private fun QuickOverview(
     onAnalytics: () -> Unit
 ) {
     Card(
-        Modifier.fillMaxWidth().clickable(onClick = onAnalytics),
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onAnalytics),
         shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface
+        )
     ) {
-        Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.padding(18.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             if (categories.isEmpty()) {
                 Box(
-                    Modifier.size(84.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
+                    Modifier
+                        .size(84.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("₹", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        "₹",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
                 }
             } else {
-                Donut(categories.take(4).map { it.second }, chartColors, Modifier.size(84.dp))
+                Donut(
+                    categories.take(4).map { it.second },
+                    chartColors,
+                    Modifier.size(84.dp)
+                )
             }
-            Column(Modifier.weight(1f).padding(start = 16.dp)) {
+
+            Column(
+                Modifier
+                    .weight(1f)
+                    .padding(start = 16.dp)
+            ) {
                 Text(
-                    if (categories.isEmpty()) "Your insights will appear here" else "${categories.first().first} is your top spend",
+                    if (categories.isEmpty()) {
+                        "Your insights will appear here"
+                    } else {
+                        "${categories.first().first} is your top spend"
+                    },
                     fontWeight = FontWeight.ExtraBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+
                 Text(
-                    if (categories.isEmpty()) "Add an expense to see a simple category snapshot." else "${money(expenses)} across $count transactions",
+                    if (categories.isEmpty()) {
+                        "Add an expense to see a simple category snapshot."
+                    } else {
+                        "${money(expenses)} across $count expenses"
+                    },
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+
                 Text(
                     "Open analytics ›",
                     color = MaterialTheme.colorScheme.primary,
@@ -365,25 +531,42 @@ private fun QuickOverview(
 @Composable
 private fun AnalyticsContent(
     modifier: Modifier,
-    month: Int,
+    yearMonth: YearMonth,
     categoryTotals: List<Pair<String, Double>>,
     expenses: Double,
     transactionCount: Int,
     onBack: () -> Unit
 ) {
-    LazyColumn(modifier.fillMaxSize().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+    LazyColumn(
+        modifier
+            .fillMaxSize()
+            .padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
+    ) {
         item {
             ScreenHeader(
                 "Analytics",
-                "${Month.of(month).getDisplayName(TextStyle.FULL, LocalLocale.current.platformLocale)} spending",
+                "${yearMonth.month.getDisplayName(TextStyle.FULL, Locale.getDefault())} ${yearMonth.year} spending",
                 onBack
             )
         }
+
         if (categoryTotals.isEmpty()) {
-            item { EmptyState("Add expenses to generate your spending analysis.") }
+            item {
+                EmptyState("Add expenses to generate your spending analysis.")
+            }
         } else {
-            item { CategoryBreakdown(categoryTotals.take(6), expenses) }
-            item { StatCard("This month", money(expenses), "$transactionCount transactions recorded") }
+            item {
+                CategoryBreakdown(categoryTotals.take(6), expenses)
+            }
+
+            item {
+                StatCard(
+                    "This month",
+                    money(expenses),
+                    "$transactionCount expenses recorded"
+                )
+            }
         }
     }
 }
@@ -398,48 +581,110 @@ private fun LedgerContent(
     onDelete: (Int) -> Unit
 ) {
     var query by remember { mutableStateOf("") }
+
     val filtered = transactions.filter {
-        query.isBlank() || it.description.contains(query, true) || it.category.contains(query, true)
+        query.isBlank() ||
+                it.description.contains(query, true) ||
+                it.category.contains(query, true)
     }
-    LazyColumn(modifier.fillMaxSize().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { ScreenHeader("Transactions", "$totalCount total", onBack) }
+
+    LazyColumn(
+        modifier
+            .fillMaxSize()
+            .padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            ScreenHeader("Transactions", "$totalCount total", onBack)
+        }
+
         item {
             OutlinedTextField(
                 query,
                 { query = it },
                 Modifier.fillMaxWidth(),
-                leadingIcon = { Icon(Icons.Default.Search, null) },
-                label = { Text("Search transactions") },
+                leadingIcon = {
+                    Icon(Icons.Default.Search, null)
+                },
+                label = {
+                    Text("Search transactions")
+                },
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp)
             )
         }
+
         if (filtered.isEmpty()) {
-            item { EmptyState(if (query.isBlank()) "No transactions this month." else "No matching transactions.") }
+            item {
+                EmptyState(
+                    if (query.isBlank()) {
+                        "No expenses this month."
+                    } else {
+                        "No matching expenses."
+                    }
+                )
+            }
         } else {
             items(filtered, key = { it.id }) { transaction ->
-                TransactionRow(transaction, onEdit = { onEdit(transaction) }, onDelete = { onDelete(transaction.id) })
+                TransactionRow(
+                    transaction,
+                    onEdit = { onEdit(transaction) },
+                    onDelete = { onDelete(transaction.id) }
+                )
             }
         }
+
         item { Box(Modifier.height(88.dp)) }
     }
 }
 
 @Composable
-private fun ScreenHeader(title: String, subtitle: String, onBack: () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        TextButton(onClick = onBack, contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp)) {
-            Text("‹  Back to home", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+private fun ScreenHeader(
+    title: String,
+    subtitle: String,
+    onBack: () -> Unit
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 18.dp, bottom = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        TextButton(
+            onClick = onBack,
+            contentPadding = PaddingValues(
+                horizontal = 0.dp,
+                vertical = 0.dp
+            )
+        ) {
+            Text(
+                "‹  Back to home",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary
+            )
         }
+
         Column {
-            Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
-            Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                title,
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.ExtraBold
+            )
+
+            Text(
+                subtitle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }
 
 @Composable
-private fun SectionTitle(title: String, action: String, onAction: () -> Unit) {
+private fun SectionTitle(
+    title: String,
+    action: String,
+    onAction: () -> Unit
+) {
     Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -447,29 +692,52 @@ private fun SectionTitle(title: String, action: String, onAction: () -> Unit) {
     ) {
         Text(
             title,
-            modifier = Modifier.weight(1f).padding(end = 12.dp),
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 12.dp),
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.ExtraBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+
         Button(
             onClick = onAction,
             shape = RoundedCornerShape(12.dp),
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp),
+            contentPadding = PaddingValues(
+                horizontal = 14.dp,
+                vertical = 9.dp
+            ),
             colors = ButtonDefaults.buttonColors(
                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.primary
             )
-        ) { Text(action, maxLines = 1, softWrap = false) }
+        ) {
+            Text(action, maxLines = 1, softWrap = false)
+        }
     }
 }
 
 @Composable
 private fun ProcessingStatus(status: String) {
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant), shape = RoundedCornerShape(14.dp)) {
-        Row(Modifier.fillMaxWidth().padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.Edit, null, tint = MaterialTheme.colorScheme.primary)
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant
+        ),
+        shape = RoundedCornerShape(14.dp)
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(13.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                Icons.Default.Edit,
+                null,
+                tint = MaterialTheme.colorScheme.primary
+            )
+
             Text(
                 status,
                 modifier = Modifier.padding(start = 10.dp),
@@ -483,21 +751,37 @@ private fun ProcessingStatus(status: String) {
 }
 
 @Composable
-private fun CompactTransactionRow(transaction: TransactionEntity, onEdit: () -> Unit) {
+private fun CompactTransactionRow(
+    transaction: TransactionEntity,
+    onEdit: () -> Unit
+) {
     Card(
-        Modifier.fillMaxWidth().clickable(onClick = onEdit),
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onEdit),
         shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface
+        )
     ) {
-        Row(Modifier.padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             CategoryAvatar(transaction)
-            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+
+            Column(
+                Modifier
+                    .weight(1f)
+                    .padding(horizontal = 12.dp)
+            ) {
                 Text(
-                    transaction.description.ifBlank { "Transaction" },
+                    transaction.description.ifBlank { "Expense" },
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+
                 Text(
                     "${transaction.category} • ${if (transaction.source == "sms_ai") "AI categorized" else "Manual"}",
                     style = MaterialTheme.typography.bodySmall,
@@ -506,35 +790,53 @@ private fun CompactTransactionRow(transaction: TransactionEntity, onEdit: () -> 
                     overflow = TextOverflow.Ellipsis
                 )
             }
+
             Text(
-                "${if (transaction.isExpense) "−" else "+"}${money(transaction.amount)}",
+                "−${money(transaction.amount)}",
                 modifier = Modifier.widthIn(max = 108.dp),
                 fontWeight = FontWeight.ExtraBold,
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,
-                color = if (transaction.isExpense) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                color = MaterialTheme.colorScheme.error
             )
         }
     }
 }
 
 @Composable
-private fun TransactionRow(transaction: TransactionEntity, onEdit: () -> Unit, onDelete: () -> Unit) {
+private fun TransactionRow(
+    transaction: TransactionEntity,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit
+) {
     Card(
         Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface
+        )
     ) {
-        Row(Modifier.clickable(onClick = onEdit).padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier
+                .clickable(onClick = onEdit)
+                .padding(horizontal = 14.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             CategoryAvatar(transaction)
-            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+
+            Column(
+                Modifier
+                    .weight(1f)
+                    .padding(horizontal = 12.dp)
+            ) {
                 Text(
-                    transaction.description.ifBlank { "Transaction" },
+                    transaction.description.ifBlank { "Expense" },
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+
                 Text(
                     "${transaction.category} • ${if (transaction.source == "sms_ai") "AI categorized" else "Manual"}",
                     style = MaterialTheme.typography.bodySmall,
@@ -543,17 +845,22 @@ private fun TransactionRow(transaction: TransactionEntity, onEdit: () -> Unit, o
                     overflow = TextOverflow.Ellipsis
                 )
             }
+
             Column(horizontalAlignment = Alignment.End) {
                 Text(
-                    "${if (transaction.isExpense) "−" else "+"}${money(transaction.amount)}",
+                    "−${money(transaction.amount)}",
                     modifier = Modifier.widthIn(max = 108.dp),
                     fontWeight = FontWeight.ExtraBold,
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis,
-                    color = if (transaction.isExpense) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                    color = MaterialTheme.colorScheme.error
                 )
-                IconButton(onClick = onDelete, modifier = Modifier.size(28.dp)) {
+
+                IconButton(
+                    onClick = onDelete,
+                    modifier = Modifier.size(28.dp)
+                ) {
                     Icon(
                         Icons.Default.Delete,
                         "Delete transaction",
@@ -569,90 +876,183 @@ private fun TransactionRow(transaction: TransactionEntity, onEdit: () -> Unit, o
 @Composable
 private fun CategoryAvatar(transaction: TransactionEntity) {
     Box(
-        Modifier.size(42.dp).clip(CircleShape).background(
-            if (transaction.isExpense) MaterialTheme.colorScheme.primaryContainer else Color(0xFFE5EEFF)
-        ),
+        Modifier
+            .size(42.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.primaryContainer),
         contentAlignment = Alignment.Center
     ) {
         Text(
             transaction.category.take(1).uppercase(),
             fontWeight = FontWeight.ExtraBold,
-            color = if (transaction.isExpense) MaterialTheme.colorScheme.primary else PulseBlue
+            color = MaterialTheme.colorScheme.primary
         )
     }
 }
 
 @Composable
-private fun CategoryBreakdown(categories: List<Pair<String, Double>>, total: Double) {
-    Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+private fun CategoryBreakdown(
+    categories: List<Pair<String, Double>>,
+    total: Double
+) {
+    Card(
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface
+        )
+    ) {
+        Column(
+            Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Donut(categories.map { it.second }, chartColors, Modifier.size(96.dp))
+                Donut(
+                    categories.map { it.second },
+                    chartColors,
+                    Modifier.size(96.dp)
+                )
+
                 Column(Modifier.padding(start = 16.dp)) {
                     Text("Spending mix", fontWeight = FontWeight.ExtraBold)
-                    Text("${money(total)} this month", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+
+                    Text(
+                        "${money(total)} this month",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall
+                    )
                 }
             }
+
             categories.forEachIndexed { index, (name, amount) ->
-                CategoryProgress(name, amount, total, chartColors[index % chartColors.size])
+                CategoryProgress(
+                    name,
+                    amount,
+                    total,
+                    chartColors[index % chartColors.size]
+                )
             }
         }
     }
 }
 
 @Composable
-private fun CategoryProgress(name: String, amount: Double, total: Double, color: Color) {
-    val fraction = if (total > 0) (amount / total).toFloat() else 0f
+private fun CategoryProgress(
+    name: String,
+    amount: Double,
+    total: Double,
+    color: Color
+) {
+    val fraction = if (total > 0) {
+        (amount / total).toFloat()
+    } else {
+        0f
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
             Text(name, fontWeight = FontWeight.SemiBold)
+
             Text(
                 "${money(amount)} · ${(fraction * 100).toInt()}%",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall
             )
         }
-        Box(Modifier.fillMaxWidth().height(7.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant)) {
-            Box(Modifier.fillMaxWidth(fraction).height(7.dp).clip(CircleShape).background(color))
+
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(7.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+        ) {
+            Box(
+                Modifier
+                    .fillMaxWidth(fraction)
+                    .height(7.dp)
+                    .clip(CircleShape)
+                    .background(color)
+            )
         }
     }
 }
 
 @Composable
-private fun StatCard(label: String, value: String, detail: String) {
+private fun StatCard(
+    label: String,
+    value: String,
+    detail: String
+) {
     Card(shape = RoundedCornerShape(20.dp)) {
         Column(Modifier.padding(18.dp)) {
-            Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
-            Text(detail, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            Text(
+                label,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Text(
+                value,
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.ExtraBold
+            )
+
+            Text(
+                detail,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall
+            )
         }
     }
 }
 
 @Composable
-private fun Donut(values: List<Double>, colors: List<Color>, modifier: Modifier) {
+private fun Donut(
+    values: List<Double>,
+    colors: List<Color>,
+    modifier: Modifier
+) {
     val total = values.sum().takeIf { it > 0 } ?: 1.0
+
     Canvas(modifier) {
         var start = -90f
+
         values.forEachIndexed { index, value ->
             val sweep = (value / total * 360f).toFloat()
+
             drawArc(
                 colors[index % colors.size],
                 start,
                 sweep,
                 false,
-                style = Stroke(width = size.minDimension * .20f, cap = StrokeCap.Butt)
+                style = Stroke(
+                    width = size.minDimension * .20f,
+                    cap = StrokeCap.Butt
+                )
             )
+
             start += sweep
         }
     }
 }
 
 @Composable
-private fun BudgetDialog(initialBudget: Double?, onDismiss: () -> Unit, onSave: (Double) -> Unit) {
+private fun BudgetDialog(
+    initialBudget: Double?,
+    onDismiss: () -> Unit,
+    onSave: (Double) -> Unit
+) {
     var value by remember(initialBudget) {
-        mutableStateOf(initialBudget?.let { if (it % 1.0 == 0.0) it.toInt().toString() else it.toString() } ?: "")
+        mutableStateOf(
+            initialBudget?.let {
+                if (it % 1.0 == 0.0) it.toInt().toString()
+                else it.toString()
+            } ?: ""
+        )
     }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Set your monthly budget") },
@@ -665,63 +1065,96 @@ private fun BudgetDialog(initialBudget: Double?, onDismiss: () -> Unit, onSave: 
             )
         },
         confirmButton = {
-            TextButton(onClick = { value.toDoubleOrNull()?.takeIf { it > 0 }?.let(onSave) }) {
+            TextButton(
+                onClick = {
+                    value.toDoubleOrNull()
+                        ?.takeIf { it > 0 }
+                        ?.let(onSave)
+                }
+            ) {
                 Text("Save budget")
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
-    )
-}
-
-@Composable
-private fun CategoryBudgetDialog(onDismiss: () -> Unit, onSave: (String, Double) -> Unit) {
-    var category by remember { mutableStateOf("") }
-    var value by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Category budget") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(category, { category = it }, label = { Text("Category") })
-                OutlinedTextField(value, { value = it }, label = { Text("Monthly limit in rupees") })
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
             }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                value.toDoubleOrNull()?.takeIf { it > 0 }?.let {
-                    if (category.isNotBlank()) onSave(category.trim(), it)
-                }
-            }) { Text("Save limit") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        }
     )
 }
 
 @Composable
-fun MonthSelector(currentMonth: Int, onMonthChange: (Int) -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        TextButton(onClick = { onMonthChange(if (currentMonth > 1) currentMonth - 1 else 12) }) { Text("‹ Previous") }
-        Text(Month.of(currentMonth).getDisplayName(TextStyle.FULL, Locale.getDefault()), fontWeight = FontWeight.Bold)
-        TextButton(onClick = { onMonthChange(if (currentMonth < 12) currentMonth + 1 else 1) }) { Text("Next ›") }
+fun MonthSelector(
+    currentMonth: YearMonth,
+    onMonthChange: (YearMonth) -> Unit
+) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        TextButton(
+            onClick = {
+                onMonthChange(currentMonth.minusMonths(1))
+            }
+        ) {
+            Text("‹ Previous")
+        }
+
+        Text(
+            "${currentMonth.month.getDisplayName(TextStyle.FULL, Locale.getDefault())} ${currentMonth.year}",
+            fontWeight = FontWeight.Bold
+        )
+
+        TextButton(
+            onClick = {
+                onMonthChange(currentMonth.plusMonths(1))
+            }
+        ) {
+            Text("Next ›")
+        }
     }
 }
 
-private val chartColors = listOf(PulseTeal, PulseBlue, PulseOrange, Color(0xFF8C6DD7), Color(0xFFDD6D91))
-private fun money(amount: Double): String = "₹${"%.0f".format(Locale("en", "IN"), amount)}"
+private val chartColors = listOf(
+    PulseTeal,
+    PulseBlue,
+    PulseOrange,
+    Color(0xFF8C6DD7),
+    Color(0xFFDD6D91)
+)
+
+private fun money(amount: Double): String {
+    return "₹${"%.0f".format(Locale("en", "IN"), amount)}"
+}
+
 private fun shareCsv(context: Context, csv: String) {
     context.startActivity(
         Intent.createChooser(
             Intent(Intent.ACTION_SEND).apply {
                 type = "text/csv"
-                putExtra(Intent.EXTRA_STREAM, writeCsvToCache(context, csv))
+                putExtra(
+                    Intent.EXTRA_STREAM,
+                    writeCsvToCache(context, csv)
+                )
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             },
             "Export transactions"
         )
     )
 }
+
 fun writeCsvToCache(context: Context, content: String): Uri {
-    val file = File(context.cacheDir, "transactions_${System.currentTimeMillis()}.csv")
+    val file = File(
+        context.cacheDir,
+        "transactions_${System.currentTimeMillis()}.csv"
+    )
+
     file.writeText(content)
-    return FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+
+    return FileProvider.getUriForFile(
+        context,
+        "${context.packageName}.fileprovider",
+        file
+    )
 }

@@ -26,8 +26,7 @@ import java.util.Locale
 fun BudgetSummary(
     spent: Double,
     budget: Double?,
-    onSetBudget: () -> Unit,
-    onSetCategoryBudget: () -> Unit
+    onSetBudget: () -> Unit
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -83,9 +82,6 @@ fun BudgetSummary(
                             .background(if (spent > budget) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
                     )
                 }
-            }
-            TextButton(onClick = onSetCategoryBudget, modifier = Modifier.padding(top = 2.dp)) {
-                Text("Manage category limits")
             }
         }
     }
