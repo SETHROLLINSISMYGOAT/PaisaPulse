@@ -17,7 +17,7 @@ PaisaPulse Ledger is a modern, privacy-focused automated expense tracker for And
 App ScreenShots
 
 <img width="388" height="868" alt="Screenshot (675)" src="https://github.com/user-attachments/assets/68f13536-7f99-412c-8199-f6ff9adad54d" />
-<img width="380" height="836" alt="Screenshot (677)" src="https://github.com/user-attachments/assets/0c1cd76f-ff49-489a-b929-f5cc0efaab9f" />
+<img width="393" height="871" alt="Screenshot (680)" src="https://github.com/user-attachments/assets/db538453-c7d9-4723-9de5-889595924981" />
 
 <img width="384" height="884" alt="Screenshot (678)" src="https://github.com/user-attachments/assets/3b801799-65f4-4342-b7c9-c472b3c322f3" />
 <img width="394" height="865" alt="Screenshot (679)" src="https://github.com/user-attachments/assets/1579c813-dee1-47b5-b8e4-a0fd16ad45ee" />
