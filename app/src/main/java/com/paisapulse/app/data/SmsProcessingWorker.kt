@@ -1,6 +1,7 @@
 package com.paisapulse.app.data
 
 import android.content.Context
+import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.paisapulse.app.data.repository.TransactionRepository
@@ -11,35 +12,82 @@ import dagger.hilt.components.SingletonComponent
 
 @EntryPoint
 @InstallIn(SingletonComponent::class)
-interface SmsWorkerEntryPoint {
-    fun transactionRepository(): TransactionRepository
+interface WorkerEntryPoint {
+    fun repository(): TransactionRepository
 }
 
-class SmsProcessingWorker(
-    appContext: Context,
+class Worker(
+    context: Context,
     params: WorkerParameters
-) : CoroutineWorker(appContext, params) {
-    private val repository: TransactionRepository by lazy {
-        EntryPointAccessors.fromApplication(applicationContext, SmsWorkerEntryPoint::class.java)
-            .transactionRepository()
+) : CoroutineWorker(context, params) {
+
+    private val repository by lazy {
+        EntryPointAccessors.fromApplication(
+            applicationContext,
+            WorkerEntryPoint::class.java
+        ).repository()
     }
+
     override suspend fun doWork(): Result {
-        val rawSms = inputData.getString(KEY_RAW_SMS) ?: return Result.failure()
+        val text = inputData.getString(KEY_TEXT)
+        val source = inputData.getString(KEY_SOURCE)
+
+        if (text.isNullOrBlank() || source.isNullOrBlank()) {
+            Log.e("PaisaPulse", "Worker stopped: missing SMS text or source")
+            SmsStatusStore.set(
+                applicationContext,
+                "SMS processing failed: worker input was missing"
+            )
+            return Result.failure()
+        }
+
+        Log.i(
+            "PaisaPulse",
+            "Worker started attempt=$runAttemptCount source=$source chars=${text.length}"
+        )
+        SmsStatusStore.set(applicationContext, "Categorizing transaction SMS")
+
         return try {
-            if (repository.processSms(applicationContext, rawSms)) {
-                SmsStatusStore.set(applicationContext, "Last transaction categorized successfully")
-                TransactionNotifier.showTransactionCaptured(applicationContext)
+            val saved = repository.processCapturedTransaction(
+                rawText = text,
+                source = source
+            )
+
+            Log.i("PaisaPulse", "Worker finished transactionSaved=$saved")
+
+            if (saved) {
+                SmsStatusStore.set(applicationContext, "Transaction saved")
+                Result.success()
             } else {
-                SmsStatusStore.set(applicationContext, "Transaction was ignored because it was already processed or not confidently recognized")
+                Log.w("PaisaPulse", "Repository returned false; transaction not saved")
+                SmsStatusStore.set(
+                    applicationContext,
+                    "Transaction wasn’t saved; check Logcat"
+                )
+                Result.failure()
             }
-            Result.success()
-        } catch (_: Exception) {
-            if (runAttemptCount < MAX_RETRIES) { SmsStatusStore.set(applicationContext, "Categorization will retry when service is available"); Result.retry() } else { SmsStatusStore.set(applicationContext, "Categorization failed. You can add this transaction manually."); Result.failure() }
+        } catch (exception: Exception) {
+            Log.e(
+                "PaisaPulse",
+                "Transaction processing failed attempt=$runAttemptCount",
+                exception
+            )
+
+            SmsStatusStore.set(
+                applicationContext,
+                "Transaction request failed; check Logcat"
+            )
+
+            if (runAttemptCount < 4) {
+                Result.retry()
+            } else {
+                Result.failure()
+            }
         }
     }
 
     companion object {
-        const val KEY_RAW_SMS = "raw_sms"
-        private const val MAX_RETRIES = 4
+        const val KEY_TEXT = "transaction_text"
+        const val KEY_SOURCE = "transaction_source"
     }
 }

@@ -37,24 +37,67 @@ import dagger.hilt.android.AndroidEntryPoint
 class MainActivity : FragmentActivity() {
     private var onboardingComplete by mutableStateOf(false)
     private var biometricUnlocked by mutableStateOf(false)
+
     private val permissionsLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
-    ) { onboardingComplete = true }
+    ) { results ->
+        val smsGranted = results[Manifest.permission.RECEIVE_SMS]
+            ?: (
+                    ContextCompat.checkSelfPermission(
+                        this@MainActivity,
+                        Manifest.permission.RECEIVE_SMS
+                    ) == PackageManager.PERMISSION_GRANTED
+                    )
+
+        android.util.Log.i(
+            "PaisaPulse",
+            "SMS permission result granted=$smsGranted"
+        )
+
+        if (smsGranted) {
+            completeOnboarding()
+        } else {
+            android.util.Log.w(
+                "PaisaPulse",
+                "SMS tracking unavailable: permission denied"
+            )
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
         onboardingComplete = getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
             .getBoolean(KEY_ONBOARDING_COMPLETE, false)
+
+        val smsGranted = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.RECEIVE_SMS
+        ) == PackageManager.PERMISSION_GRANTED
+
+        android.util.Log.i(
+            "PaisaPulse",
+            "Startup onboardingComplete=$onboardingComplete smsPermissionGranted=$smsGranted"
+        )
+
         biometricUnlocked = !BiometricPreferences.isEnabled(this)
+
         setContent {
             PaisaPulseTheme {
-                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                Surface(
+                    Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background
+                ) {
                     when {
                         !onboardingComplete -> ConsentScreen(
                             onContinue = { requestTrackingPermissions() },
                             onManualOnly = { completeOnboarding() }
                         )
-                        !biometricUnlocked -> AppLockScreen(onUnlock = ::authenticate)
+
+                        !biometricUnlocked -> AppLockScreen(
+                            onUnlock = ::authenticate
+                        )
+
                         else -> DashboardScreen()
                     }
                 }
@@ -64,14 +107,39 @@ class MainActivity : FragmentActivity() {
 
     private fun requestTrackingPermissions() {
         val permissions = buildList {
-            if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECEIVE_SMS) != PackageManager.PERMISSION_GRANTED) add(Manifest.permission.RECEIVE_SMS)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) add(Manifest.permission.POST_NOTIFICATIONS)
+            if (
+                ContextCompat.checkSelfPermission(
+                    this@MainActivity,
+                    Manifest.permission.RECEIVE_SMS
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
+                add(Manifest.permission.RECEIVE_SMS)
+            }
+
+            if (
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(
+                    this@MainActivity,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
+                add(Manifest.permission.POST_NOTIFICATIONS)
+            }
         }
-        if (permissions.isEmpty()) completeOnboarding() else permissionsLauncher.launch(permissions.toTypedArray())
+
+        if (permissions.isEmpty()) {
+            completeOnboarding()
+        } else {
+            permissionsLauncher.launch(permissions.toTypedArray())
+        }
     }
 
     private fun completeOnboarding() {
-        getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit().putBoolean(KEY_ONBOARDING_COMPLETE, true).apply()
+        getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_ONBOARDING_COMPLETE, true)
+            .apply()
+
         onboardingComplete = true
     }
 
@@ -80,27 +148,33 @@ class MainActivity : FragmentActivity() {
             this,
             ContextCompat.getMainExecutor(this),
             object : BiometricPrompt.AuthenticationCallback() {
-                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                override fun onAuthenticationSucceeded(
+                    result: BiometricPrompt.AuthenticationResult
+                ) {
                     super.onAuthenticationSucceeded(result)
                     biometricUnlocked = true
                 }
             }
         )
+
         val info = BiometricPrompt.PromptInfo.Builder()
             .setTitle("Unlock PaisaPulse")
             .setSubtitle("Use your fingerprint, face unlock, or device screen lock")
             .setAllowedAuthenticators(
                 androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG or
-                    androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                        androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
             )
             .build()
+
         prompt.authenticate(info)
     }
 
     override fun onStop() {
         super.onStop()
-        // Lock again when the app leaves the foreground; no financial data remains visible in Recents.
-        if (onboardingComplete && BiometricPreferences.isEnabled(this)) biometricUnlocked = false
+
+        if (onboardingComplete && BiometricPreferences.isEnabled(this)) {
+            biometricUnlocked = false
+        }
     }
 
     private companion object {
@@ -112,16 +186,35 @@ class MainActivity : FragmentActivity() {
 @Composable
 private fun AppLockScreen(onUnlock: () -> Unit) {
     Column(
-        modifier = Modifier.fillMaxSize().padding(32.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(32.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text("PaisaPulse", style = MaterialTheme.typography.displaySmall, fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold)
+        Text(
+            "PaisaPulse",
+            style = MaterialTheme.typography.displaySmall,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold
+        )
+
         Text(
             "Your financial data is protected.",
             modifier = Modifier.padding(top = 10.dp, bottom = 24.dp),
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Button(onClick = onUnlock, modifier = Modifier.fillMaxWidth(), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 16.dp), colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)) { Text("Unlock securely") }
+
+        Button(
+            onClick = onUnlock,
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                vertical = 16.dp
+            ),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.primary
+            )
+        ) {
+            Text("Unlock securely")
+        }
     }
 }
